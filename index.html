@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
+<title>智慧地图工具 - 免费版</title>
+
+<!-- ★ PWA 配置 ★ -->
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1E90FF">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="智慧地图">
+<link rel="apple-touch-icon" href="icon-192.png">
+
+<!-- Leaflet CSS -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+<style>
+  :root {
+    --primary: #1E90FF;
+    --primary-light: rgba(30, 144, 255, 0.15);
+    --glass-bg: rgba(255, 255, 255, 0.72);
+    --glass-border: rgba(255, 255, 255, 0.6);
+    --text: #1a1a2e;
+    --text-muted: #666;
+    --shadow: 0 8px 32px rgba(31, 38, 135, 0.15);
+    --radius: 16px;
+    --red: #ff4d4f;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    width: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Microsoft YaHei", sans-serif;
+    overflow: hidden;
+    background: #e8f0f8;
+    color: var(--text);
+  }
+
+  #map {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+    background: #dce6f0;
+  }
+
+  /* ===== 毛玻璃通用 ===== */
+  .glass {
+    background: var(--glass-bg);
+    backdrop-filter: blur(16px) saturate(160%);
+    -webkit-backdrop-filter: blur(16px) saturate(160%);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow);
+    border-radius: var(--radius);
+  }
+
+  .app-title {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 100;
+    padding: 8px 18px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--primary);
+    letter-spacing: 1px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .app-title span { color: var(--text-muted); font-weight: 400; font-size: 12px; }
+
+  .search-box {
+    position: fixed;
+    top: 56px;
+    left: 12px;
+    z-index: 100;
+    display: flex;
+    gap: 8px;
+    padding: 10px;
+    width: min(420px, calc(100vw - 24px));
+  }
+  .search-box input {
+    flex: 1;
+    border: none;
+    outline: none;
+    background: rgba(255,255,255,0.5);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 14px;
+    color: var(--text);
+  }
+  .search-box input::placeholder { color: #999; }
+  .search-box button {
+    border: none;
+    background: var(--primary);
+    color: #fff;
+    border-radius: 10px;
+    padding: 0 18px;
+    font-size: 14px;
+    cursor: pointer;
+    transition: transform .15s, box-shadow .15s;
+  }
+  .search-box button:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(30,144,255,.4); }
+  .search-box button:active { transform: scale(.96); }
+
+  .side-panel {
+    position: fixed;
+    top: 56px;
+    right: 12px;
+    z-index: 100;
+    width: min(320px, calc(100vw - 24px));
+    max-height: calc(100vh - 80px);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .panel-toggle {
+    align-self: flex-end;
+    padding: 8px 14px;
+    font-size: 13px;
+    cursor: pointer;
+    color: var(--primary);
+    background: var(--glass-bg);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--glass-border);
+    border-radius: 10px;
+    box-shadow: var(--shadow);
+    user-select: none;
+  }
+  .panel-body {
+    margin-top: 8px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+  }
+  .panel-tabs {
+    display: flex;
+    border-bottom: 1px solid rgba(0,0,0,0.08);
+  }
+  .panel-tabs .tab {
+    flex: 1;
+    text-align: center;
+    padding: 10px;
+    font-size: 13px;
+    cursor: pointer;
+    color: var(--text-muted);
+    border-bottom: 2px solid transparent;
+    transition: all .2s;
+  }
+  .panel-tabs .tab.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }
+  .panel-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+    min-height: 0;
+  }
+  .panel-list .empty { text-align: center; color: #aaa; font-size: 13px; padding: 30px 0; }
+  .list-item {
+    padding: 10px 8px;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background .15s;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+  .list-item:hover { background: var(--primary-light); }
+  .list-item .icon {
+    width: 32px; height: 32px;
+    border-radius: 8px;
+    background: var(--primary-light);
+    color: var(--primary);
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0; font-size: 14px;
+  }
+  .list-item .info { flex: 1; min-width: 0; }
+  .list-item .name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .list-item .sub { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .list-item .tag {
+    font-size: 10px; color: var(--primary); background: var(--primary-light);
+    padding: 2px 6px; border-radius: 6px; flex-shrink: 0;
+  }
+  .list-item .del-btn {
+    border: none; background: transparent; color: var(--red);
+    font-size: 18px; cursor: pointer; width: 28px; height: 28px;
+    border-radius: 8px; flex-shrink: 0; transition: background .15s;
+  }
+  .list-item .del-btn:hover { background: rgba(255,77,79,.12); }
+
+  .dialog-overlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.35);
+    z-index: 200;
+    display: flex; align-items: center; justify-content: center;
+    padding: 20px; animation: fadeIn .2s ease;
+  }
+  .dialog {
+    width: min(360px, 100%);
+    padding: 22px;
+    background: rgba(255,255,255,0.95);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-radius: 18px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.25);
+    animation: slideUp .25s ease;
+  }
+  .dialog h3 { font-size: 16px; margin-bottom: 16px; }
+  .dialog label { display: block; font-size: 12px; color: var(--text-muted); margin: 12px 0 6px; }
+  .dialog input {
+    width: 100%; border: 1px solid #e0e0e0; border-radius: 10px;
+    padding: 10px 12px; font-size: 14px; outline: none; transition: border .2s;
+  }
+  .dialog input:focus { border-color: var(--primary); }
+  .dialog .btn-row { display: flex; gap: 10px; margin-top: 20px; }
+  .dialog .btn { flex: 1; padding: 11px; border: none; border-radius: 10px; font-size: 14px; cursor: pointer; transition: transform .15s; }
+  .dialog .btn:active { transform: scale(.96); }
+  .dialog .btn-primary { background: var(--primary); color: #fff; }
+  .dialog .btn-ghost { background: #f0f0f0; color: var(--text-muted); }
+
+  @keyframes breathe {
+    0%   { box-shadow: 0 0 0 0 rgba(30,144,255,0.6); }
+    70%  { box-shadow: 0 0 0 22px rgba(30,144,255,0); }
+    100% { box-shadow: 0 0 0 0 rgba(30,144,255,0); }
+  }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes slideUp { from { transform: translateY(30px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+  /* 呼吸灯定位圆点 */
+  .locate-dot {
+    width: 18px; height: 18px; border-radius: 50%;
+    background: #1E90FF; border: 3px solid #fff;
+    animation: breathe 2s infinite;
+  }
+
+  /* Leaflet 弹窗内部样式 */
+  .leaflet-popup-content-wrapper { border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+  .leaflet-popup-content { margin: 12px 16px; }
+  .popup-title { font-weight: 600; color: #1E90FF; font-size: 14px; margin-bottom: 4px; }
+  .popup-sub { color: #666; font-size: 12px; }
+  .popup-tag { display:inline-block; background:#E6F2FF; color:#1E90FF; padding:2px 8px; border-radius:4px; font-size:11px; margin-top:4px; }
+
+  .search-icon-marker {
+    width: 14px; height: 14px; border-radius: 50%;
+    background: #ff4d4f; border: 2px solid #fff;
+    box-shadow: 0 0 8px rgba(255,77,79,.6);
+  }
+
+  /* 自定义标记图标 */
+  .custom-marker-icon {
+    width: 28px; height: 28px; border-radius: 50% 50% 50% 0;
+    background: #1E90FF; transform: rotate(-45deg);
+    border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.3);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .custom-marker-icon span {
+    transform: rotate(45deg); font-size: 13px;
+  }
+
+  @media (max-width: 600px) {
+    .search-box { top: 50px; left: 6px; right: 6px; width: auto; }
+    .side-panel { top: auto; bottom: 8px; right: 8px; left: 8px; width: auto; max-height: 45vh; }
+    .app-title { top: 6px; font-size: 13px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+<div class="app-title glass">🗺️ 智慧地图工具 <span>· 免费版</span></div>
+
+<div class="search-box glass">
+  <input id="search-input" type="text" placeholder="搜索地点，如：火锅、天安门..." autocomplete="off">
+  <button id="search-btn">搜索</button>
+</div>
+
+<div class="side-panel">
+  <button class="panel-toggle" id="panel-toggle">☰ 隐藏面板</button>
+  <div class="panel-body glass" id="panel-body">
+    <div class="panel-tabs">
+      <div class="tab active" data-tab="poi">搜索 🔍</div>
+      <div class="tab" data-tab="mine">我的标记 📍</div>
+    </div>
+    <div class="panel-list" id="panel-list"></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+/* ===================== 全局状态 ===================== */
+const state = {
+  map: null,
+  currentLocation: null,
+  locationMarker: null,
+  searchMarkers: [],
+  searchData: [],
+  customMarkers: [],
+  activeTab: 'poi',
+};
+
+const STORAGE_KEY = 'wisemap_custom_markers';
+const TIANANMEN = [39.90923, 116.397428]; // [lat, lng]
+
+/* ===================== 工具函数 ===================== */
+function toast(msg, type = 'info') {
+  const colors = { info: '#1E90FF', success: '#52c41a', error: '#ff4d4f', warn: '#faad14' };
+  const el = document.createElement('div');
+  el.textContent = msg;
+  el.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);' +
+    'background:rgba(20,20,30,0.88);color:#fff;padding:14px 24px;border-radius:12px;' +
+    'z-index:300;font-size:14px;max-width:80vw;text-align:center;' +
+    'box-shadow:0 8px 30px rgba(0,0,0,.3);animation:fadeIn .2s;';
+  el.style.borderLeft = '4px solid ' + colors[type];
+  document.body.appendChild(el);
+  setTimeout(function() {
+    el.style.transition = 'opacity .3s';
+    el.style.opacity = '0';
+    setTimeout(function() { el.remove(); }, 300);
+  }, 2200);
+}
+
+/* ===================== 地图初始化 ===================== */
+function initMap() {
+  state.map = L.map('map', {
+    center: TIANANMEN,
+    zoom: 14,
+    zoomControl: true,
+    doubleClickZoom: false, // 禁用双击缩放，改为双击添加标记
+  });
+
+  // OpenStreetMap 瓦片
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© OpenStreetMap contributors',
+  }).addTo(state.map);
+
+  initMapEvents();
+  doLocate();
+  restoreCustomMarkers();
+  renderPanel();
+}
+
+/* ===================== 定位 ===================== */
+function doLocate() {
+  if (!navigator.geolocation) {
+    toast('当前浏览器不支持定位', 'warn');
+    return;
+  }
+  toast('正在定位...', 'info');
+  navigator.geolocation.getCurrentPosition(
+    function(pos) {
+      var latlng = [pos.coords.latitude, pos.coords.longitude];
+      state.currentLocation = latlng;
+      state.map.flyTo(latlng, 16, { duration: 1.5 });
+
+      var icon = L.divIcon({
+        className: '',
+        html: '<div class="locate-dot"></div>',
+        iconSize: [18, 18],
+        iconAnchor: [9, 9]
+      });
+      if (state.locationMarker) state.map.removeLayer(state.locationMarker);
+      state.locationMarker = L.marker(latlng, { icon: icon, zIndexOffset: 500 }).addTo(state.map);
+      toast('定位成功', 'success');
+    },
+    function() {
+      toast('定位失败，请手动开启浏览器定位权限', 'warn');
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+  );
+}
+
+/* ===================== 搜索（Nominatim 免费API） ===================== */
+function doSearch(keyword) {
+  keyword = (keyword || '').trim();
+  if (!keyword) { toast('请输入搜索关键词', 'warn'); return; }
+
+  clearSearchMarkers();
+  toast('搜索中...', 'info');
+
+  var url = 'https://nominatim.openstreetmap.org/search?format=json&limit=20&q=' +
+    encodeURIComponent(keyword) + '&countrycodes=cn&accept-language=zh';
+
+  fetch(url, { headers: { 'Accept': 'application/json' } })
+    .then(function(resp) { return resp.json(); })
+    .then(function(data) {
+      if (!data || data.length === 0) {
+        toast('未找到相关结果', 'error');
+        return;
+      }
+      data.forEach(function(item) {
+        var latlng = [parseFloat(item.lat), parseFloat(item.lon)];
+        addSearchMarker(item, latlng);
+      });
+
+      // 视野自适应
+      if (state.searchData.length === 1) {
+        state.map.flyTo(state.searchData[0].latlng, 16, { duration: 0.8 });
+      } else {
+        var bounds = L.latLngBounds(state.searchData.map(function(d) { return d.latlng; }));
+        state.map.fitBounds(bounds, { padding: [60, 60] });
+      }
+
+      state.activeTab = 'poi';
+      renderPanel();
+    })
+    .catch(function(e) {
+      console.error(e);
+      toast('搜索失败，请检查网络', 'error');
+    });
+}
+
+function addSearchMarker(item, latlng) {
+  var icon = L.divIcon({
+    className: '',
+    html: '<div class="search-icon-marker"></div>',
+    iconSize: [14, 14],
+    iconAnchor: [7, 7]
+  });
+  var marker = L.marker(latlng, { icon: icon }).addTo(state.map);
+
+  var name = item.display_name ? item.display_name.split(',')[0] : (item.name || '未知地点');
+  var address = item.display_name || '';
+
+  var popupHtml = '<div class="popup-title">' + escapeHtml(name) + '</div>' +
+    '<div class="popup-sub">' + escapeHtml(address) + '</div>';
+  marker.bindPopup(popupHtml);
+
+  state.searchMarkers.push(marker);
+  state.searchData.push({ latlng: latlng, marker: marker, name: name, address: address });
+}
+
+function clearSearchMarkers() {
+  state.searchMarkers.forEach(function(m) { state.map.removeLayer(m); });
+  state.searchMarkers = [];
+  state.searchData = [];
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return str.replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>')
+    .replace(/"/g, '"').replace(/'/g, '&#39;');
+}
+
+/* ===================== 地图事件：双击添加标记 ===================== */
+function initMapEvents() {
+  state.map.on('dblclick', function(e) {
+    showAddMarkerDialog([e.latlng.lat, e.latlng.lng]);
+  });
+}
+
+/* ===================== 自定义标记管理 ===================== */
+function showAddMarkerDialog(latlng) {
+  var overlay = document.createElement('div');
+  overlay.className = 'dialog-overlay';
+  overlay.innerHTML =
+    '<div class="dialog">' +
+      '<h3>📍 添加标记</h3>' +
+      '<label>备注名称</label>' +
+      '<input id="dlg-name" type="text" placeholder="如：我的公司">' +
+      '<label>分类标签</label>' +
+      '<input id="dlg-tag" type="text" placeholder="如：家 / 公司 / 收藏" list="tag-list">' +
+      '<datalist id="tag-list">' +
+        '<option value="家"><option value="公司"><option value="收藏"><option value="餐厅"><option value="其他">' +
+      '</datalist>' +
+      '<div class="btn-row">' +
+        '<button class="btn btn-ghost" id="dlg-cancel">取消</button>' +
+        '<button class="btn btn-primary" id="dlg-ok">确认添加</button>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(overlay);
+
+  var nameInput = overlay.querySelector('#dlg-name');
+  var tagInput = overlay.querySelector('#dlg-tag');
+  nameInput.focus();
+
+  function close() { overlay.remove(); }
+
+  function submit() {
+    var name = nameInput.value.trim() || '未命名';
+    var tag = tagInput.value.trim() || '其他';
+    addCustomMarker(latlng, name, tag);
+    close();
+  }
+
+  overlay.querySelector('#dlg-cancel').onclick = close;
+  overlay.addEventListener('click', function(e) { if (e.target === overlay) close(); });
+  overlay.querySelector('#dlg-ok').onclick = submit;
+  nameInput.addEventListener('keydown', function(e) { if (e.key === 'Enter') submit(); });
+}
+
+function addCustomMarker(latlng, name, tag, existingId) {
+  var id = existingId || (Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+
+  var icon = L.divIcon({
+    className: '',
+    html: '<div class="custom-marker-icon"><span>' + getIconEmoji(tag) + '</span></div>',
+    iconSize: [28, 28],
+    iconAnchor: [14, 28],
+    popupAnchor: [0, -28]
+  });
+
+  var marker = L.marker(latlng, { icon: icon, draggable: true, zIndexOffset: 400 }).addTo(state.map);
+
+  var popupHtml = '<div class="popup-title">' + escapeHtml(name) + '</div>' +
+    '<div><span class="popup-tag">' + escapeHtml(tag) + '</span></div>';
+  marker.bindPopup(popupHtml);
+
+  marker.on('dragend', function() {
+    var pos = marker.getLatLng();
+    var item = state.customMarkers.find(function(m) { return m.id === id; });
+    if (item) {
+      item.latlng = [pos.lat, pos.lng];
+      saveCustomMarkers();
+    }
+  });
+
+  state.customMarkers.push({ id: id, name: name, tag: tag, latlng: latlng, marker: marker });
+  if (!existingId) saveCustomMarkers();
+  renderPanel();
+
+  if (!existingId) {
+    state.map.flyTo(latlng, 16, { duration: 0.8 });
+  }
+  return id;
+}
+
+function removeCustomMarker(id) {
+  var idx = state.customMarkers.findIndex(function(m) { return m.id === id; });
+  if (idx > -1) {
+    var item = state.customMarkers[idx];
+    state.map.removeLayer(item.marker);
+    state.customMarkers.splice(idx, 1);
+    saveCustomMarkers();
+    renderPanel();
+  }
+}
+
+function saveCustomMarkers() {
+  var data = state.customMarkers.map(function(m) {
+    return { id: m.id, name: m.name, tag: m.tag, latlng: m.latlng };
+  });
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+}
+
+function restoreCustomMarkers() {
+  try {
+    var raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    var data = JSON.parse(raw);
+    data.forEach(function(d) {
+      addCustomMarker(d.latlng, d.name, d.tag, d.id);
+    });
+  } catch (e) {
+    console.warn('恢复标记失败', e);
+  }
+}
+
+/* ===================== 面板渲染 ===================== */
+var categoryIcons = { '家': '🏠', '公司': '🏢', '收藏': '⭐', '餐厅': '🍜', '其他': '📍' };
+function getIconEmoji(tag) { return categoryIcons[tag] || '📍'; }
+
+function renderPanel() {
+  var listEl = document.getElementById('panel-list');
+  var tab = state.activeTab;
+  listEl.innerHTML = '';
+
+  if (tab === 'poi') {
+    if (state.searchData.length === 0) {
+      listEl.innerHTML = '<div class="empty">暂无搜索结果<br>输入关键词试试</div>';
+      return;
+    }
+    state.searchData.forEach(function(d) {
+      var item = document.createElement('div');
+      item.className = 'list-item';
+      item.innerHTML = '<div class="icon">📍</div>' +
+        '<div class="info"><div class="name">' + escapeHtml(d.name) + '</div>' +
+        '<div class="sub">' + escapeHtml(d.address) + '</div></div>';
+      item.addEventListener('click', function() {
+        state.map.flyTo(d.latlng, 16, { duration: 0.6 });
+        d.marker.openPopup();
+      });
+      listEl.appendChild(item);
+    });
+  } else if (tab === 'mine') {
+    if (state.customMarkers.length === 0) {
+      listEl.innerHTML = '<div class="empty">还没有自定义标记<br>双击地图空白处添加</div>';
+      return;
+    }
+    state.customMarkers.forEach(function(m) {
+      var item = document.createElement('div');
+      item.className = 'list-item';
+      item.innerHTML = '<div class="icon">' + getIconEmoji(m.tag) + '</div>' +
+        '<div class="info"><div class="name">' + escapeHtml(m.name) + '</div>' +
+        '<div class="sub">' + m.latlng[0].toFixed(5) + ', ' + m.latlng[1].toFixed(5) + '</div></div>' +
+        '<span class="tag">' + escapeHtml(m.tag) + '</span>' +
+        '<button class="del-btn" title="删除">×</button>';
+      item.querySelector('.del-btn').addEventListener('click', function(e) {
+        e.stopPropagation();
+        removeCustomMarker(m.id);
+      });
+      item.addEventListener('click', function() {
+        state.map.flyTo(m.latlng, 16, { duration: 0.6 });
+        m.marker.openPopup();
+      });
+      listEl.appendChild(item);
+    });
+  }
+}
+
+/* ===================== 事件绑定 ===================== */
+document.querySelectorAll('.panel-tabs .tab').forEach(function(tab) {
+  tab.addEventListener('click', function() {
+    document.querySelectorAll('.panel-tabs .tab').forEach(function(t) { t.classList.remove('active'); });
+    tab.classList.add('active');
+    state.activeTab = tab.dataset.tab;
+    renderPanel();
+  });
+});
+
+var panelVisible = true;
+document.getElementById('panel-toggle').addEventListener('click', function() {
+  var body = document.getElementById('panel-body');
+  panelVisible = !panelVisible;
+  body.style.display = panelVisible ? 'flex' : 'none';
+  document.getElementById('panel-toggle').textContent = panelVisible ? '☰ 隐藏面板' : '☰ 展开面板';
+});
+
+document.getElementById('search-btn').addEventListener('click', function() {
+  doSearch(document.getElementById('search-input').value);
+});
+document.getElementById('search-input').addEventListener('keydown', function(e) {
+  if (e.key === 'Enter') doSearch(e.target.value);
+});
+
+/* ===================== Service Worker 注册 ===================== */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function() {
+    navigator.serviceWorker.register('sw.js')
+      .then(function() { console.log('SW 注册成功'); })
+      .catch(function(e) { console.log('SW 注册失败', e); });
+  });
+}
+
+/* ===================== 启动 ===================== */
+window.addEventListener('load', initMap);
+</script>
+</body>
+</html>
